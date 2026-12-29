@@ -66,3 +66,18 @@ private func messages(in url: URL) throws -> [String] {
         "waiting: typing",
     ])
 }
+
+@Test func logSaysWhetherTheEditorMovedToItsNextFile() throws {
+    let url = temporaryLog()
+    let log = RunLog(url: url)
+    log.switched(to: "Code")
+    log.nextFile(in: "Code", worked: true)
+    log.switched(to: "Xcode")
+    log.nextFile(in: "Xcode", worked: false)
+    #expect(try messages(in: url) == [
+        "switch 1 -> Code",
+        "next file in Code",
+        "switch 2 -> Xcode",
+        "no next file in Xcode",
+    ])
+}

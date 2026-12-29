@@ -65,6 +65,9 @@ final class Engine: ObservableObject {
                 // Only count a switch once the window is really in front.
                 if Windows.focused() == window {
                     log.switched(to: Windows.appName(of: window))
+                    if let worked = EditorTabs.showNext(in: window) {
+                        log.nextFile(in: Windows.appName(of: window), worked: worked)
+                    }
                 } else {
                     log.failed(to: Windows.appName(of: window))
                 }

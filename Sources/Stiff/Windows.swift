@@ -47,7 +47,7 @@ enum Windows {
             AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     }
 
-    private static func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
+    static func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &result) == .success
         else { return nil }

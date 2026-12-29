@@ -36,6 +36,10 @@ public final class RunLog {
         write("failed -> \(app)")
     }
 
+    public func nextFile(in app: String, worked: Bool) {
+        write("\(worked ? "next" : "no next") file in \(app)")
+    }
+
     public func ended(_ reason: String) {
         write("END \(reason), switches: \(switches)")
     }
