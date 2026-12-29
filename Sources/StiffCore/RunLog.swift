@@ -48,14 +48,19 @@ public final class RunLog {
         let time = Date().formatted(.verbatim(
             "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
             timeZone: .current, calendar: .init(identifier: .gregorian)))
-        let line = Data("\(time)  \(message)\n".utf8)
-        if let file = try? FileHandle(forWritingTo: url) {
-            defer { try? file.close() }
-            _ = try? file.seekToEnd()
-            try? file.write(contentsOf: line)
-        } else {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? line.write(to: url)
-        }
+        append("\(time)  \(message)", to: url)
+    }
+}
+
+/// Adds a line to the end of a text file, making the file and its folder if they aren't there.
+func append(_ line: String, to url: URL) {
+    let line = Data("\(line)\n".utf8)
+    if let file = try? FileHandle(forWritingTo: url) {
+        defer { try? file.close() }
+        _ = try? file.seekToEnd()
+        try? file.write(contentsOf: line)
+    } else {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? line.write(to: url)
     }
 }

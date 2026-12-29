@@ -6,18 +6,22 @@ import StiffCore
 final class Engine: ObservableObject {
     @Published private(set) var endsAt: Date?
     @Published private(set) var needsPermission = false
+    /// What a playing script is doing, for the panel. Nil when none is playing.
+    @Published private(set) var playing: String?
+    /// How the last script ended, for the panel.
+    @Published private(set) var lastPlayback: String?
 
     private var task: Task<Void, Never>?
     private var awake: NSObjectProtocol?
     private var log: RunLog?
+    private var trace: Trace?
+    private var editor: LiveEditor?
+    private var banner: Banner?
 
     /// Shows the windows in order, each for its own time, until `seconds` have passed.
     func start(for seconds: TimeInterval, showing slots: [WindowList.Slot]) {
         stop()
-        // Shows the macOS permission prompt if access hasn't been granted yet.
-        let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        needsPermission = !AXIsProcessTrustedWithOptions(prompt)
-        guard !needsPermission, !slots.isEmpty else { return }
+        guard allowed(), !slots.isEmpty else { return }
 
         // Keeps the display on so there is something to look at.
         awake = ProcessInfo.processInfo.beginActivity(
@@ -33,14 +37,62 @@ final class Engine: ObservableObject {
         }
     }
 
+    /// Plays `script` once in the chosen editor windows. A banner stays on screen for as long as
+    /// it plays, and everything it does goes into a trace file.
+    func play(_ script: Script, named name: String, in windows: [AXUIElement]) {
+        stop()
+        guard allowed(), !windows.isEmpty else { return }
+
+        awake = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing a script")
+        banner = Banner()
+        task = Task { [weak self] in
+            // Time to let go of the mouse: from here on, using it or the keyboard stops playback.
+            for seconds in [3, 2, 1] {
+                self?.show("\(name) starts in \(seconds)")
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            let trace = Trace(url: Trace.newURL())
+            trace.started(script: name)
+            let editor = LiveEditor(windows)
+            self?.trace = trace
+            self?.editor = editor
+            let reason = await StiffCore.play(script, in: editor, trace: trace) { self?.show("\(name), \($0)") }
+            if !Task.isCancelled { self?.stop(because: reason) }
+        }
+    }
+
     func stop(because reason: String = "switched off") {
         log?.ended(reason)
         log = nil
+        if let trace {
+            trace.ended(reason)
+            lastPlayback = reason
+        }
+        trace = nil
+        editor?.finish()
+        editor = nil
+        banner?.hide()
+        banner = nil
+        playing = nil
         task?.cancel()
         task = nil
         endsAt = nil
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
+    }
+
+    /// Shows the macOS permission prompt if access hasn't been granted yet.
+    private func allowed() -> Bool {
+        let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        needsPermission = !AXIsProcessTrustedWithOptions(prompt)
+        return !needsPermission
+    }
+
+    private func show(_ status: String) {
+        playing = status
+        banner?.show("Stiff is playing a script: \(status). Move the mouse or press a key to stop it.")
     }
 
     private static func run(until end: Date, showing slots: [WindowList.Slot], log: RunLog) async {
@@ -85,7 +137,7 @@ final class Engine: ObservableObject {
         CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 3
     }
 
-    private static var isLocked: Bool {
+    static var isLocked: Bool {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }

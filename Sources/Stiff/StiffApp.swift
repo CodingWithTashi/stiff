@@ -10,7 +10,7 @@ struct StiffApp: App {
         MenuBarExtra {
             Panel(engine: engine, list: list)
         } label: {
-            Image(nsImage: engine.endsAt == nil ? Self.offIcon : Self.onIcon)
+            Image(nsImage: engine.endsAt == nil && engine.playing == nil ? Self.offIcon : Self.onIcon)
                 .accessibilityLabel("Stiff")
         }
         .menuBarExtraStyle(.window)
@@ -37,6 +37,10 @@ struct Panel: View {
     @AppStorage("runHours") private var hours = "4"
     @AppStorage("runMinutes") private var minutes = "0"
     @AppStorage("secondsEach") private var each = "45"
+    @AppStorage("script") private var script = ""
+    @State private var scripts: [String] = []
+    @State private var scriptProblem: String?
+    private let folder = ScriptFolder()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -44,9 +48,15 @@ struct Panel: View {
                 Text("Rotate windows").frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
-            .disabled(engine.endsAt == nil && !canStart)
+            .disabled(engine.playing != nil || engine.endsAt == nil && !canStart)
 
-            if let end = engine.endsAt {
+            if let status = engine.playing {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Playing \(status)").fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Stop") { engine.stop() }
+                }
+            } else if let end = engine.endsAt {
                 HStack {
                     Text("Time left")
                     Spacer()
@@ -83,6 +93,26 @@ struct Panel: View {
                         Button("Split equally", action: list.splitEqually)
                     }
                 }
+                Divider()
+                HStack(spacing: 4) {
+                    Text("Script")
+                    Spacer()
+                    Picker("Script", selection: $script) {
+                        ForEach(scripts, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                    .onChange(of: script) { scriptProblem = nil }
+                }
+                HStack {
+                    Button("Play in editors", action: play).disabled(!canPlay)
+                    Spacer()
+                    Button("Show scripts") { NSWorkspace.shared.open(folder.url) }
+                }
+                Text(scriptNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if engine.needsPermission {
@@ -115,6 +145,33 @@ struct Panel: View {
         return !slots.isEmpty || !AXIsProcessTrusted()
     }
 
+    /// The chosen windows that belong to an editor a script can play in.
+    private var editors: [AXUIElement] {
+        (slots ?? []).map(\.window).filter(EditorTabs.knows)
+    }
+
+    /// As with the switch: without Accessibility access, the button must still work to ask for it.
+    private var canPlay: Bool {
+        !script.isEmpty && (!editors.isEmpty || !AXIsProcessTrusted())
+    }
+
+    /// What's wrong with the script, else how the last one ended, else what the button does.
+    private var scriptNote: String {
+        scriptProblem ?? engine.lastPlayback.map { "Last script: \($0). The trace is in ~/Library/Logs/Stiff." }
+            ?? "Plays once in the VS Code, Xcode and Android Studio windows above that aren't at 0%."
+    }
+
+    private func play() {
+        refresh()
+        do {
+            let steps = try folder.script(named: script)
+            scriptProblem = nil
+            engine.play(steps, named: script, in: editors)
+        } catch {
+            scriptProblem = "\(script): \(error)"
+        }
+    }
+
     private var total: String {
         guard let percents = list.percents else { return "Use whole numbers" }
         let sum = percents.reduce(0, +)
@@ -123,7 +180,10 @@ struct Panel: View {
 
     private func refresh() {
         // The list is fixed during a run; the run keeps the windows it started with.
-        if engine.endsAt == nil { list.refresh() }
+        if engine.endsAt == nil, engine.playing == nil { list.refresh() }
+        folder.prepare()
+        scripts = folder.names()
+        if !scripts.contains(script) { script = scripts.first ?? "" }
     }
 
     private func label(for window: AXUIElement) -> String {
