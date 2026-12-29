@@ -24,4 +24,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 codesign --force --sign - "$app"
+# macOS ties the Accessibility approval to this exact build. Clear the old one, or Settings
+# shows Stiff as allowed while macOS keeps asking.
+tccutil reset Accessibility local.stiff || true
 echo "Built $PWD/$app"

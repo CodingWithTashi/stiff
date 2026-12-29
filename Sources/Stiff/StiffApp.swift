@@ -10,10 +10,22 @@ struct StiffApp: App {
         MenuBarExtra {
             Panel(engine: engine, list: list)
         } label: {
-            Image(systemName: engine.endsAt == nil ? "rectangle.on.rectangle" : "rectangle.fill.on.rectangle.fill")
+            Image(nsImage: engine.endsAt == nil ? Self.offIcon : Self.onIcon)
                 .accessibilityLabel("Stiff")
         }
         .menuBarExtraStyle(.window)
+    }
+
+    private static let offIcon = icon("globe")
+    private static let onIcon = icon("globe.americas.fill")
+
+    /// The menu bar ignores SwiftUI font sizes, so the symbol is sized here.
+    private static func icon(_ symbol: String) -> NSImage {
+        let size = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Stiff")?
+            .withSymbolConfiguration(size) ?? NSImage()
+        image.isTemplate = true // follows the menu bar's light or dark look
+        return image
     }
 }
 
